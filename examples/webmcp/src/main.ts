@@ -196,7 +196,7 @@ const startWebMcpExample = async (): Promise<void> => {
   pageLifetime.signal.addEventListener('abort', () => { controller.destroy(); markers.destroy(); highlight.destroy(); map.off('style.load', onStyleLoad); map.off('styledata', onStyleData); map.off('idle', onIdle); map.off('error', onError); }, { once: true });
   const registration = await registerCoreWebMcpToolsSafely(() => registerMapLibreWebMcpTools({ getMap: (): MapLibreMap => map, allowMutations: true, signal: toolsLifetime.signal, resourcePolicy: { baseUrl: document.baseURI, allowedResourceOrigins: [location.origin, 'https://demotiles.maplibre.org'] }, authorizeInvocation: () => true, onInvocation: (event) => activity.append(event) }), support, toolsLifetime);
   if (registration === undefined) { renderToolGroups(registeredTools, []); return; }
-  let supported = registration.supported;
+  const supported = registration.supported;
   let toolNames: readonly string[] = registration.toolNames;
   if (registration.supported) {
     const modelContext = resolveWebMcpModelContext();
@@ -205,9 +205,8 @@ const startWebMcpExample = async (): Promise<void> => {
       : await registerMapSelectionConsumptionToolSafely(modelContext, store, toolsLifetime);
     if (customRegistered) toolNames = [...registration.toolNames, 'consumeMapSelectionContexts'];
     else {
-      supported = false; toolNames = [];
       support.textContent = '站点工具选择交接注册失败';
-      renderToolGroups(registeredTools, toolNames);
+      renderToolGroups(registeredTools, []);
       return;
     }
   }

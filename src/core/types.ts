@@ -185,6 +185,7 @@ export type LayerSummary = {
   minzoom?: number;
   maxzoom?: number;
   visibility?: JsonValue;
+  hasFilter?: boolean;
 };
 export type StyleContextOptions = {
   activeSourceId?: string | null;

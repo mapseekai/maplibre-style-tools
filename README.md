@@ -18,7 +18,7 @@ capability semantics are defined once in the core.
 
 - Node.js 22.13 or newer
 - `maplibre-gl` 6.3 or a compatible release
-- An AI SDK 6 tool consumer
+- An AI SDK 7 tool consumer
 
 ## Installation
 

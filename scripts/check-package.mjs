@@ -1267,7 +1267,7 @@ try {
   });
   assert.equal(installedManifest.dependencies['@types/geojson'], '^7946.0.16');
   assert.equal(installedManifest.dependencies['@types/json-schema'], '^7.0.15');
-  assert.equal(installedManifest.dependencies['@types/node'], '^22.20.1');
+  assert.equal(installedManifest.dependencies['@types/node'], '^22.20.8');
   assert.deepEqual(installedManifest.exports, {
     '.': {
       types: './dist/index.d.ts',

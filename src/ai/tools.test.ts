@@ -376,3 +376,15 @@ test('retains mutation-started rollback failures as failure-only details for bot
   assert.equal(documentMap.styleReads, 3);
   assert.deepEqual(documentMap.calls, ['setStyle', 'setStyle']);
 });
+
+test('attaches AI SDK v7 titles, input examples, and optional needsApproval flags', () => {
+  const tools = createMapLibreStyleTools({
+    getMap: () => null,
+    needsApproval: { applyStyleTransaction: true, applyStyleDocument: true },
+  });
+  assert.equal(tools.inspectStyle.title, 'Inspect MapLibre style');
+  assert.equal(tools.applyStyleTransaction.needsApproval, true);
+  assert.equal(tools.applyStyleDocument.needsApproval, true);
+  assert.equal(tools.inspectStyle.needsApproval, undefined);
+  assert.ok(Array.isArray(tools.applyStyleTransaction.inputExamples) && tools.applyStyleTransaction.inputExamples.length > 0);
+});

@@ -13,8 +13,16 @@ import { queryMapFeaturesInputSchema, runMapCommandInputSchema } from './schemas
 const RUNTIME_MESSAGE = 'Map command completed.';
 const FEATURE_QUERY_MESSAGE = 'Map feature query completed.';
 
-export const RUN_MAP_COMMAND_DESCRIPTION = 'Run a bounded MapLibre runtime command.';
-export const QUERY_MAP_FEATURES_DESCRIPTION = 'Query bounded MapLibre source or rendered features.';
+export const RUN_MAP_COMMAND_DESCRIPTION =
+  'Run a bounded MapLibre runtime command: inspect or move the camera viewport, update GeoJSON diffs, manage feature/global state, tile LOD, images, or sprites.';
+export const QUERY_MAP_FEATURES_DESCRIPTION =
+  'Query bounded MapLibre features from a loaded source (target: "source") or the rendered viewport/point/bounds (target: "rendered"). Use propertyAllowlist and limit to keep results compact.';
+
+const omitAction = <T extends { action: string }>(input: T): Omit<T, 'action'> => {
+  const copy = { ...input };
+  Reflect.deleteProperty(copy, 'action');
+  return copy;
+};
 
 export const executeRunMapCommand = async (
   getAuthority: AuthoritySource<RuntimeAuthority>,
@@ -73,6 +81,14 @@ export const executeRunMapCommand = async (
           );
         case 'removeSprite':
           return commands.removeSprite({ spriteId: input.spriteId });
+        case 'getViewport':
+          return commands.getViewport();
+        case 'jumpTo':
+          return commands.jumpTo(omitAction(input));
+        case 'flyTo':
+          return commands.flyTo(omitAction(input));
+        case 'fitBounds':
+          return commands.fitBounds(omitAction(input));
       }
     })();
     if (!result.ok) return toFailure(result.error ?? createStyleToolError('INTERNAL', 'Map command failed.'));
@@ -86,6 +102,16 @@ export const executeRunMapCommand = async (
         result: list,
         warnings: [],
         truncated: list.truncated,
+      });
+    }
+    if (input.action === 'getViewport') {
+      return boundMapCommandReceipt({
+        message: RUNTIME_MESSAGE,
+        action: input.action,
+        kind: 'acknowledgement',
+        applied: true,
+        result: result.data,
+        warnings: [],
       });
     }
     return boundMapCommandReceipt({

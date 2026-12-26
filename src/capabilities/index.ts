@@ -21,6 +21,7 @@ export type {
   BoundedCollection,
   BoundedValue,
   CapabilityResult,
+  DiffMode,
   EmptyStyleTransaction,
   FeatureQueryProjection,
   InspectStyleInput,

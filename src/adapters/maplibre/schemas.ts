@@ -7,9 +7,12 @@ import type {
   AddSpriteInput,
   FeatureQueryLimits,
   FeatureStateInput,
+  FitBoundsCameraInput,
+  FlyToCameraInput,
   GlobalStateInput,
   ImageDataLike,
   ImageOptionsInput,
+  JumpToCameraInput,
   RemoveFeatureStateInput,
   RemoveImageInput,
   RemoveSpriteInput,
@@ -223,6 +226,68 @@ export const removeImageInputSchema: z.ZodType<RemoveImageInput> = descriptorSan
 
 export const removeSpriteInputSchema: z.ZodType<RemoveSpriteInput> = descriptorSanitized(
   z.object({ spriteId: nonEmptyStringSchema }).strict(),
+);
+
+const lngSchema = finiteNumberSchema.min(-180).max(180);
+const latSchema = finiteNumberSchema.min(-90).max(90);
+export const cameraLngLatSchema = z.tuple([lngSchema, latSchema]);
+export const cameraBoundsSchema = z.tuple([cameraLngLatSchema, cameraLngLatSchema]).refine(
+  ([[, south], [, north]]) => south <= north,
+  { message: 'bounds south latitude must be less than or equal to north latitude.' },
+);
+export const cameraZoomSchema = finiteNumberSchema.min(0).max(24);
+export const cameraBearingSchema = finiteNumberSchema.min(-360).max(360);
+export const cameraPitchSchema = finiteNumberSchema.min(0).max(85);
+export const cameraDurationSchema = finiteNumberSchema.min(0).max(10_000);
+const paddingEdgeSchema = finiteNumberSchema.min(0).max(2_000);
+export const cameraPaddingSchema = z.union([
+  paddingEdgeSchema,
+  z.object({
+    top: paddingEdgeSchema.optional(),
+    bottom: paddingEdgeSchema.optional(),
+    left: paddingEdgeSchema.optional(),
+    right: paddingEdgeSchema.optional(),
+  }).strict(),
+]);
+
+export const hasCameraTarget = (input: JumpToCameraInput): boolean =>
+  input.center !== undefined
+  || input.zoom !== undefined
+  || input.bearing !== undefined
+  || input.pitch !== undefined;
+
+export const jumpToCameraInputSchema: z.ZodType<JumpToCameraInput> = descriptorSanitized(
+  z.object({
+    center: cameraLngLatSchema.optional(),
+    zoom: cameraZoomSchema.optional(),
+    bearing: cameraBearingSchema.optional(),
+    pitch: cameraPitchSchema.optional(),
+  }).strict().refine(hasCameraTarget, {
+    message: 'At least one of center, zoom, bearing, or pitch must be provided.',
+  }),
+);
+
+export const flyToCameraInputSchema: z.ZodType<FlyToCameraInput> = descriptorSanitized(
+  z.object({
+    center: cameraLngLatSchema.optional(),
+    zoom: cameraZoomSchema.optional(),
+    bearing: cameraBearingSchema.optional(),
+    pitch: cameraPitchSchema.optional(),
+    duration: cameraDurationSchema.optional(),
+  }).strict().refine(hasCameraTarget, {
+    message: 'At least one of center, zoom, bearing, or pitch must be provided.',
+  }),
+);
+
+export const fitBoundsCameraInputSchema: z.ZodType<FitBoundsCameraInput> = descriptorSanitized(
+  z.object({
+    bounds: cameraBoundsSchema,
+    padding: cameraPaddingSchema.optional(),
+    maxZoom: cameraZoomSchema.optional(),
+    bearing: cameraBearingSchema.optional(),
+    pitch: cameraPitchSchema.optional(),
+    duration: cameraDurationSchema.optional(),
+  }).strict(),
 );
 
 function featureProjectionSchema(limits: FeatureQueryLimits) {

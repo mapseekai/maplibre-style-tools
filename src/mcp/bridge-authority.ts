@@ -4,7 +4,10 @@ import type {
   AddSpriteInput,
   BoundedFeatureQueryResult,
   FeatureStateInput,
+  FitBoundsCameraInput,
+  FlyToCameraInput,
   GlobalStateInput,
+  JumpToCameraInput,
   MapRuntimeCommands,
   MapStyleApplyResult,
   RemoveFeatureStateInput,
@@ -317,6 +320,27 @@ export class BridgeMapAuthority implements StyleAuthority, RuntimeAuthority {
         return execute({ type: 'addSprite', ...input });
       },
       removeSprite: (input: RemoveSpriteInput) => execute({ type: 'removeSprite', ...input }),
+      getViewport: async () => {
+        try {
+          const result = await this.registry.execute(this.mapId, { type: 'getViewport' });
+          if (result.type !== 'viewport') {
+            return { ok: false as const, error: createStyleToolError('INTERNAL', 'Bridge returned an invalid viewport result.') };
+          }
+          return {
+            ok: true as const,
+            data: {
+              center: result.center,
+              zoom: result.zoom,
+              bearing: result.bearing,
+              pitch: result.pitch,
+              bounds: result.bounds,
+            },
+          };
+        } catch (error) { return { ok: false as const, error: asToolError(error) }; }
+      },
+      jumpTo: (input: JumpToCameraInput) => execute({ type: 'jumpTo', ...input }),
+      flyTo: (input: FlyToCameraInput) => execute({ type: 'flyTo', ...input }),
+      fitBounds: (input: FitBoundsCameraInput) => execute({ type: 'fitBounds', ...input }),
     } as unknown as MapRuntimeCommands;
   }
 

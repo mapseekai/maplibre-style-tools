@@ -1013,6 +1013,20 @@ export async function createBrowserMapRuntime(
       case 'removeSprite':
         mapRuntimeError(runtimeCommands.removeSprite({ spriteId: command.spriteId }));
         return { type: 'ack', accepted: true } as BrowserRuntimeResult<C>;
+      case 'getViewport': {
+        const viewport = mapRuntimeError(runtimeCommands.getViewport());
+        return { type: 'viewport', ...viewport } as BrowserRuntimeResult<C>;
+      }
+      case 'jumpTo':
+      case 'flyTo':
+      case 'fitBounds': {
+        const copy = { ...command };
+        Reflect.deleteProperty(copy, 'type');
+        if (command.type === 'jumpTo') mapRuntimeError(runtimeCommands.jumpTo(copy as never));
+        else if (command.type === 'flyTo') mapRuntimeError(runtimeCommands.flyTo(copy as never));
+        else mapRuntimeError(runtimeCommands.fitBounds(copy as never));
+        return { type: 'ack', accepted: true } as BrowserRuntimeResult<C>;
+      }
       default:
         throw createStyleToolError('CAPABILITY_DENIED', 'Bridge command is not supported by this runtime.');
     }

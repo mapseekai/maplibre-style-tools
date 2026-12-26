@@ -1,4 +1,5 @@
 import {
+  latest as styleSpecLatest,
   validateStyleMin,
   type StyleSpecification,
   type ValidationError,
@@ -141,7 +142,101 @@ function safeFiniteNumberProperty(value: unknown, name: string): number | undefi
   }
 }
 
-function normalizeStyleSpecIssue(issue: ValidationError): StyleToolError {
+const UNKNOWN_LAYER_PROPERTY_PATTERN =
+  /^layers\[(\d+)\]\.(paint|layout)\.([^:\s]+):\s+unknown property\b/;
+
+function editDistance(left: string, right: string): number {
+  const rows = left.length;
+  const cols = right.length;
+  let previous = Array.from({ length: cols + 1 }, (_, index) => index);
+  for (let row = 1; row <= rows; row += 1) {
+    const current = [row];
+    for (let col = 1; col <= cols; col += 1) {
+      const cost = left[row - 1] === right[col - 1] ? 0 : 1;
+      current[col] = Math.min(
+        previous[col]! + 1,
+        current[col - 1]! + 1,
+        previous[col - 1]! + cost,
+      );
+    }
+    previous = current;
+  }
+  return previous[cols]!;
+}
+
+const MAX_EDIT_DISTANCE_LENGTH = 128;
+const MAX_SUGGESTION_CANDIDATES = 500;
+
+export function rankSuggestions(
+  requested: string,
+  candidates: readonly string[],
+  limit = 5,
+): string[] {
+  if (candidates.length === 0) return [];
+  const needle = requested.toLowerCase();
+  const sample = candidates.length > MAX_SUGGESTION_CANDIDATES
+    ? candidates.slice(0, MAX_SUGGESTION_CANDIDATES)
+    : candidates;
+  const canComputeDistance = needle.length <= MAX_EDIT_DISTANCE_LENGTH;
+  const maxDistance = Math.max(3, Math.ceil(needle.length * 0.6));
+  const scored = sample.map((candidate) => {
+    const lower = candidate.toLowerCase();
+    const prefix = lower.startsWith(needle) || needle.startsWith(lower) ? 0 : 1;
+    const includes = lower.includes(needle) || needle.includes(lower) ? 0 : 1;
+    const distance = canComputeDistance && lower.length <= MAX_EDIT_DISTANCE_LENGTH
+      ? editDistance(needle, lower)
+      : Number.MAX_SAFE_INTEGER;
+    return { candidate, prefix, includes, distance };
+  });
+  scored.sort((a, b) =>
+    a.prefix - b.prefix
+    || a.includes - b.includes
+    || a.distance - b.distance
+    || (a.candidate < b.candidate ? -1 : a.candidate > b.candidate ? 1 : 0));
+  const close = scored.filter((item) =>
+    item.prefix === 0 || item.includes === 0 || item.distance <= maxDistance);
+  return (close.length > 0 ? close : scored).slice(0, limit).map((item) => item.candidate);
+}
+
+function specPropertyTable(
+  group: 'paint' | 'layout',
+  layerType: string,
+): Record<string, unknown> | undefined {
+  const table = (styleSpecLatest as Record<string, unknown>)[`${group}_${layerType}`];
+  return typeof table === 'object' && table !== null && !Array.isArray(table)
+    ? table as Record<string, unknown>
+    : undefined;
+}
+
+function styleSpecPropertyHint(
+  style: StyleDocument,
+  message: string,
+): { hint?: string; suggestions?: string[] } {
+  const match = UNKNOWN_LAYER_PROPERTY_PATTERN.exec(message);
+  if (match === null) return {};
+  const layerIndex = Number(match[1]);
+  const group = match[2] as 'paint' | 'layout';
+  const property = match[3]!;
+  const layer = style.layers[layerIndex];
+  const layerType = typeof layer?.type === 'string' ? layer.type : undefined;
+  if (layerType === undefined) return {};
+  const otherGroup = group === 'paint' ? 'layout' : 'paint';
+  const otherTable = specPropertyTable(otherGroup, layerType);
+  if (otherTable !== undefined && Object.hasOwn(otherTable, property)) {
+    return {
+      hint: `Property "${property}" belongs in "${otherGroup}", not "${group}" for "${layerType}" layers.`,
+    };
+  }
+  const currentTable = specPropertyTable(group, layerType);
+  if (currentTable === undefined) return {};
+  const suggestions = rankSuggestions(property, Object.keys(currentTable));
+  return suggestions.length > 0 ? { suggestions } : {};
+}
+
+function normalizeStyleSpecIssue(
+  issue: ValidationError,
+  style: StyleDocument,
+): StyleToolError {
   const message = safeStringProperty(issue, 'message') ?? STYLE_VALIDATION_FAILED_MESSAGE;
   const identifier = safeStringProperty(issue, 'identifier');
   const line = safeFiniteNumberProperty(issue, 'line');
@@ -152,9 +247,37 @@ function normalizeStyleSpecIssue(issue: ValidationError): StyleToolError {
   if (line !== undefined) {
     details.line = line;
   }
+  const guidance = styleSpecPropertyHint(style, message);
+  if (guidance.hint !== undefined) {
+    details.hint = guidance.hint;
+  }
+  if (guidance.suggestions !== undefined) {
+    details.suggestions = guidance.suggestions;
+  }
   return createStyleToolError(
     'STYLE_INVALID', message, undefined,
     Object.keys(details).length > 0 ? details : undefined,
+  );
+}
+
+export function aggregateStyleValidationErrors(
+  errors: readonly StyleToolError[],
+  maxAdditional = 9,
+): StyleToolError {
+  const first = errors[0];
+  if (first === undefined) {
+    return createStyleToolError('STYLE_INVALID', STYLE_VALIDATION_FAILED_MESSAGE);
+  }
+  if (errors.length === 1) return first;
+  return createStyleToolError(
+    first.code,
+    first.message,
+    first.path,
+    {
+      ...(first.details ?? {}),
+      totalErrors: errors.length,
+      additionalErrors: errors.slice(1, 1 + maxAdditional).map((error) => error.message),
+    },
   );
 }
 
@@ -242,7 +365,9 @@ function validateStyleDocumentWithValidator(
   if (issues.length > 0) {
     return {
       ok: false,
-      errors: issues.slice(0, validatedOptions.options.maxIssues).map(normalizeStyleSpecIssue),
+      errors: issues
+        .slice(0, validatedOptions.options.maxIssues)
+        .map((issue) => normalizeStyleSpecIssue(issue, sanitizedStyle)),
       warnings: [],
     };
   }

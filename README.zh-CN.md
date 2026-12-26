@@ -17,7 +17,7 @@ WebMCP Site tools(`/webmcp`)、MCP 服务器(`/mcp`)以及 `maplibre-style` CLI�
 
 - Node.js 22.13 或更新版本
 - `maplibre-gl` 6.3 或兼容版本
-- 一个 AI SDK 6 工具消费方
+- 一个 AI SDK 7 工具消费方
 
 ## 安装
 

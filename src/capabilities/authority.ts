@@ -12,7 +12,7 @@ import type {
   RenderedFeatureQueryInput,
   SourceFeatureQueryInput,
 } from '../adapters/maplibre/types.js';
-import type { MapToolContext } from './contracts.js';
+import type { DiffMode, MapToolContext } from './contracts.js';
 
 /// A validated style snapshot read from an authority.
 export type AuthorityStyleRead =
@@ -27,11 +27,11 @@ export interface StyleAuthority {
   context(): MapToolContext;
   applyTransaction(
     transaction: StyleTransaction,
-    options: { diff: boolean; signal?: AbortSignal },
+    options: { diff: boolean; diffMode?: DiffMode; signal?: AbortSignal },
   ): MapStyleApplyResult | Promise<MapStyleApplyResult>;
   applyDocument(
     source: StyleDocument | string,
-    options: { diff: boolean; signal?: AbortSignal },
+    options: { diff: boolean; diffMode?: DiffMode; signal?: AbortSignal },
   ): MapStyleApplyResult | Promise<MapStyleApplyResult>;
 }
 

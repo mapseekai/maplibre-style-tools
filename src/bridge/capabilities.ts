@@ -6,6 +6,7 @@ export function requiredCapabilityForCommand(command: BridgeCommand): BridgeCapa
     case 'getStyle':
     case 'listImages':
     case 'listSprites':
+    case 'getViewport':
       return 'style.read';
     case 'applyTransaction':
     case 'applyStyleDocument':
@@ -18,6 +19,9 @@ export function requiredCapabilityForCommand(command: BridgeCommand): BridgeCapa
     case 'removeFeatureState':
     case 'setGlobalState':
     case 'setSourceTileLodParams':
+    case 'jumpTo':
+    case 'flyTo':
+    case 'fitBounds':
       return 'runtime.state';
     case 'addImage':
     case 'removeImage':

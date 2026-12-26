@@ -232,4 +232,41 @@ describe('unified mutation tools', () => {
     assert.deepEqual(result.error.details, { reason: 'aborted' });
     assert.deepEqual(map.setStyleCalls, []);
   });
+
+  it('folds large GeoJSON diff entries when diffMode is summary and omits diff when none', async () => {
+    const map = new FakeMap(style());
+    const features = Array.from({ length: 40 }, (_, index) => ({
+      type: 'Feature' as const,
+      geometry: { type: 'Point' as const, coordinates: [100 + index * 0.1, 30 + index * 0.1] },
+      properties: { id: index, name: `point-${index}` },
+    }));
+    const summaryResult = await createApplyStyleTransactionTool({ getMap: () => map.asMap() }).execute({
+      transaction: {
+        operations: [{
+          op: 'addGeoJsonLayer',
+          sourceId: 'pts',
+          layerId: 'pts-circle',
+          type: 'circle',
+          data: { type: 'FeatureCollection', features },
+        }],
+      },
+      diffMode: 'summary',
+    });
+    assert.equal(summaryResult.success, true);
+    if (!summaryResult.success) throw new Error('Expected summary mutation success.');
+    const sourceEntry = summaryResult.data.diff?.find((entry) => entry.target.kind === 'source');
+    const after = sourceEntry?.after as { data?: { summarized?: boolean; featureCount?: number } } | undefined;
+    assert.equal(after?.data?.summarized, true);
+    assert.equal(after?.data?.featureCount, 40);
+
+    const noneResult = await createApplyStyleTransactionTool({ getMap: () => map.asMap() }).execute({
+      transaction: {
+        operations: [{ op: 'setLayerProperties', layerId: 'roads', paint: { 'line-width': 3 } }],
+      },
+      diffMode: 'none',
+    });
+    assert.equal(noneResult.success, true);
+    if (!noneResult.success) throw new Error('Expected none mutation success.');
+    assert.equal(noneResult.data.diff, undefined);
+  });
 });

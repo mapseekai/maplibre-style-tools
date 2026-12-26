@@ -35,7 +35,7 @@ import {
   DEFAULT_MAX_STYLE_BYTES,
   jsonUtf8ByteLength,
 } from './utf8.js';
-import { validateStyleDocument } from './validation.js';
+import { aggregateStyleValidationErrors, validateStyleDocument } from './validation.js';
 
 type LimitName = keyof CoreExecutionLimits;
 type LimitResolution =
@@ -211,9 +211,7 @@ function validateCandidateStyle(
     if (!validation.ok) {
       return {
         ok: false,
-        error: validation.errors[0] ?? createStyleToolError(
-          'STYLE_INVALID', 'MapLibre style validation failed.',
-        ),
+        error: aggregateStyleValidationErrors(validation.errors),
         warnings: validation.warnings,
       };
     }
@@ -457,9 +455,25 @@ export function applyStyleTransaction(
   };
   context.warnings.push(...originalValidation.warnings);
 
-  for (const operation of parsed.data.operations) {
+  const multiOperation = parsed.data.operations.length > 1;
+  for (let index = 0; index < parsed.data.operations.length; index += 1) {
+    const operation = parsed.data.operations[index]!;
     const result = applyOperation(working, operation, context);
-    if (!result.ok) return failureResult(style, result.error, context.warnings);
+    if (!result.ok) {
+      const error = multiOperation
+        ? createStyleToolError(
+          result.error.code,
+          result.error.message,
+          result.error.path,
+          {
+            ...(result.error.details ?? {}),
+            operationIndex: index,
+            op: operation.op,
+          },
+        )
+        : result.error;
+      return failureResult(style, error, context.warnings);
+    }
   }
 
   const candidateValidation = validateCandidateStyle(

@@ -84,35 +84,52 @@ const connectPage = async (
   page: Page,
   connection: McpHarness['connection'],
 ): Promise<void> => {
-  const workerResponse = page.waitForResponse((response) =>
-    response.url() === 'http://127.0.0.1:4173/assets/maplibre-gl-worker.mjs');
+  const workerResponse = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.origin === 'http://127.0.0.1:4173'
+      && url.pathname === '/assets/maplibre-gl-worker.mjs';
+  });
   await page.goto('/');
   expect((await workerResponse).status()).toBe(200);
   const canvas = page.getByTestId('map-canvas');
-  await expect.poll(async () => await canvas.evaluate(async (element) => {
-    if (!(element instanceof HTMLCanvasElement) || element.width === 0 || element.height === 0) {
+  await expect.poll(async () => {
+    const ready = await canvas.evaluate((element) => {
+      if (!(element instanceof HTMLCanvasElement) || element.width === 0 || element.height === 0) {
+        return false;
+      }
+      const context = element.getContext('webgl2');
+      if (context === null || context.isContextLost()) return false;
+      const rect = element.getBoundingClientRect();
+      const center = document.elementFromPoint(
+        Math.floor(rect.left + rect.width / 2),
+        Math.floor(rect.top + rect.height / 2),
+      );
+      return center instanceof Element && center.closest('#map') !== null;
+    });
+    if (!ready) return false;
+    const screenshot = await canvas.screenshot();
+    return await page.evaluate(async (base64Png) => {
+      const response = await fetch(`data:image/png;base64,${base64Png}`);
+      const bitmap = await createImageBitmap(await response.blob());
+      const probe = document.createElement('canvas');
+      probe.width = 32;
+      probe.height = 32;
+      const ctx = probe.getContext('2d');
+      if (ctx === null) return false;
+      ctx.drawImage(bitmap, 0, 0, probe.width, probe.height);
+      bitmap.close();
+      const { data } = ctx.getImageData(0, 0, probe.width, probe.height);
+      const firstR = data[0];
+      const firstG = data[1];
+      const firstB = data[2];
+      for (let index = 4; index < data.length; index += 4) {
+        if (data[index] !== firstR || data[index + 1] !== firstG || data[index + 2] !== firstB) {
+          return true;
+        }
+      }
       return false;
-    }
-    const context = element.getContext('webgl2');
-    if (context === null || context.isContextLost()) return false;
-    const center = document.elementFromPoint(
-      Math.floor(element.getBoundingClientRect().width / 2),
-      Math.floor(element.getBoundingClientRect().height / 2),
-    );
-    if (!(center instanceof Element) || center.closest('#map') === null) return false;
-    await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve(); }); });
-    const pixel = new Uint8Array(4);
-    context.readPixels(
-      Math.floor(element.width / 2),
-      Math.floor(element.height / 2),
-      1,
-      1,
-      context.RGBA,
-      context.UNSIGNED_BYTE,
-      pixel,
-    );
-    return pixel[3] !== 0;
-  }), { timeout: 10_000 }).toBe(true);
+    }, screenshot.toString('base64'));
+  }, { timeout: 10_000 }).toBe(true);
   await page.getByTestId('bridge-url').fill(connection.url);
   await page.getByTestId('bridge-token').fill(connection.token);
   await page.getByTestId('bridge-map-id').fill('demo-map');

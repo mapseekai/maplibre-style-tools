@@ -27,8 +27,12 @@ export interface McpServerExtensionContext {
 }
 export type McpServerExtension = (server: McpServer, context: McpServerExtensionContext) => undefined;
 
-const annotations = (readOnlyHint: boolean, destructiveHint: boolean): ToolAnnotations => ({
-  readOnlyHint, destructiveHint, idempotentHint: false, openWorldHint: false,
+const annotations = (
+  readOnlyHint: boolean,
+  destructiveHint: boolean,
+  openWorldHint = false,
+): ToolAnnotations => ({
+  readOnlyHint, destructiveHint, idempotentHint: false, openWorldHint,
 });
 const sessionTools = Object.freeze({
   openStyleSession: { title: 'Open style session', description: 'Open a validated in-memory style session.', annotations: annotations(false, false), inputSchema: openStyleSessionInputSchema, outputSchema: mcpToolOutputSchema },
@@ -49,6 +53,7 @@ const metadata = (name: McpCapabilityToolName) => ({
   annotations: annotations(
     name === 'inspectStyle' || name === 'queryMapFeatures',
     name.startsWith('apply') || name === 'runMapCommand',
+    name === 'applyStyleDocument' || name === 'runMapCommand',
   ),
   inputSchema: capabilitySchema(name),
   outputSchema: mcpToolOutputSchema,

@@ -25,7 +25,10 @@ import {
   addImageFromUrlInputSchema,
   addSpriteInputSchema,
   featureStateInputSchema,
+  fitBoundsCameraInputSchema,
+  flyToCameraInputSchema,
   globalStateInputSchema,
+  jumpToCameraInputSchema,
   removeFeatureStateInputSchema,
   removeImageInputSchema,
   removeSpriteInputSchema,
@@ -37,9 +40,13 @@ import type {
   AddImageFromUrlInput,
   AddSpriteInput,
   FeatureStateInput,
+  FitBoundsCameraInput,
+  FlyToCameraInput,
   GlobalStateInput,
   ImageDataLike,
+  JumpToCameraInput,
   MapRuntimeCommands,
+  MapViewportState,
   RemoveFeatureStateInput,
   RemoveImageInput,
   RemoveSpriteInput,
@@ -1015,6 +1022,102 @@ export function createMapRuntimeCommands(
         return acknowledgement();
       } catch (error) {
         return failure(normalizeFailure(error, 'MapLibre sprite removal failed.'));
+      }
+    },
+
+    getViewport() {
+      try {
+        const center = map.getCenter();
+        const zoom = map.getZoom();
+        const bearing = map.getBearing();
+        const pitch = map.getPitch();
+        const bounds = map.getBounds();
+        const west = bounds.getWest();
+        const south = bounds.getSouth();
+        const east = bounds.getEast();
+        const north = bounds.getNorth();
+        if (
+          !Number.isFinite(center.lng) || !Number.isFinite(center.lat)
+          || !Number.isFinite(zoom) || !Number.isFinite(bearing) || !Number.isFinite(pitch)
+          || !Number.isFinite(west) || !Number.isFinite(south)
+          || !Number.isFinite(east) || !Number.isFinite(north)
+        ) {
+          return failure<MapViewportState>(
+            createStyleToolError('INTERNAL', 'MapLibre returned non-finite viewport coordinates.'),
+          );
+        }
+        return {
+          ok: true,
+          data: {
+            center: [center.lng, center.lat],
+            zoom,
+            bearing,
+            pitch,
+            bounds: [[west, south], [east, north]],
+          },
+        };
+      } catch (error) {
+        return failure<MapViewportState>(normalizeFailure(error, 'MapLibre viewport inspection failed.'));
+      }
+    },
+
+    jumpTo(input: JumpToCameraInput) {
+      const parsed = parseInput(jumpToCameraInputSchema, input);
+      if (!parsed.ok) return failure(parsed.error);
+      try {
+        captureSynchronousMapErrors(map, () => map.jumpTo({
+          ...(parsed.value.center === undefined ? {} : { center: parsed.value.center }),
+          ...(parsed.value.zoom === undefined ? {} : { zoom: parsed.value.zoom }),
+          ...(parsed.value.bearing === undefined ? {} : { bearing: parsed.value.bearing }),
+          ...(parsed.value.pitch === undefined ? {} : { pitch: parsed.value.pitch }),
+        }));
+        return acknowledgement();
+      } catch (error) {
+        return failure(normalizeFailure(error, 'MapLibre jumpTo camera update failed.'));
+      }
+    },
+
+    flyTo(input: FlyToCameraInput) {
+      const parsed = parseInput(flyToCameraInputSchema, input);
+      if (!parsed.ok) return failure(parsed.error);
+      try {
+        captureSynchronousMapErrors(map, () => map.flyTo({
+          ...(parsed.value.center === undefined ? {} : { center: parsed.value.center }),
+          ...(parsed.value.zoom === undefined ? {} : { zoom: parsed.value.zoom }),
+          ...(parsed.value.bearing === undefined ? {} : { bearing: parsed.value.bearing }),
+          ...(parsed.value.pitch === undefined ? {} : { pitch: parsed.value.pitch }),
+          ...(parsed.value.duration === undefined ? {} : { duration: parsed.value.duration }),
+        }));
+        return acknowledgement();
+      } catch (error) {
+        return failure(normalizeFailure(error, 'MapLibre flyTo camera update failed.'));
+      }
+    },
+
+    fitBounds(input: FitBoundsCameraInput) {
+      const parsed = parseInput(fitBoundsCameraInputSchema, input);
+      if (!parsed.ok) return failure(parsed.error);
+      try {
+        const padding = parsed.value.padding === undefined
+          ? undefined
+          : typeof parsed.value.padding === 'number'
+            ? parsed.value.padding
+            : {
+              top: parsed.value.padding.top ?? 0,
+              bottom: parsed.value.padding.bottom ?? 0,
+              left: parsed.value.padding.left ?? 0,
+              right: parsed.value.padding.right ?? 0,
+            };
+        captureSynchronousMapErrors(map, () => map.fitBounds(parsed.value.bounds, {
+          ...(padding === undefined ? {} : { padding }),
+          ...(parsed.value.maxZoom === undefined ? {} : { maxZoom: parsed.value.maxZoom }),
+          ...(parsed.value.bearing === undefined ? {} : { bearing: parsed.value.bearing }),
+          ...(parsed.value.pitch === undefined ? {} : { pitch: parsed.value.pitch }),
+          ...(parsed.value.duration === undefined ? {} : { duration: parsed.value.duration }),
+        }));
+        return acknowledgement();
+      } catch (error) {
+        return failure(normalizeFailure(error, 'MapLibre fitBounds camera update failed.'));
       }
     },
   };

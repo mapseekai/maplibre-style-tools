@@ -235,13 +235,17 @@ test('registration attempt IDs are exact 32-byte base64url tokens', () => {
   }
 });
 
-test('all sixteen command variants are strict and map to one fixed result discriminant', () => {
+test('all twenty command variants are strict and map to one fixed result discriminant', () => {
   assert.deepEqual(Object.keys(BridgeCommandVariantSchemas).sort(), [
     'addImage',
     'addSprite',
     'applyStyleDocument',
     'applyTransaction',
+    'fitBounds',
+    'flyTo',
     'getStyle',
+    'getViewport',
+    'jumpTo',
     'listImages',
     'listSprites',
     'queryRenderedFeatures',
@@ -271,11 +275,29 @@ test('all sixteen command variants are strict and map to one fixed result discri
     setSourceTileLodParams: 'ack',
     addSprite: 'ack',
     removeSprite: 'ack',
+    getViewport: 'viewport',
+    jumpTo: 'ack',
+    flyTo: 'ack',
+    fitBounds: 'ack',
   });
   assert.equal(BridgeCommandVariantSchemas.getStyle.safeParse({ type: 'getStyle' }).success, true);
   assert.equal(BridgeCommandVariantSchemas.getStyle.safeParse({
     type: 'getStyle', extra: true,
   }).success, false);
+  assert.equal(BridgeCommandVariantSchemas.fitBounds.safeParse({
+    type: 'fitBounds', bounds: [[120, 40], [100, 20]],
+  }).success, false);
+  assert.equal(BridgeCommandVariantSchemas.fitBounds.safeParse({
+    type: 'fitBounds', bounds: [[170, -10], [-170, 10]],
+  }).success, true);
+  assert.equal(BridgeResultFrameSchema.safeParse(resultFrame({
+    type: 'viewport',
+    center: [195, 20],
+    zoom: 2,
+    bearing: 0,
+    pitch: 0,
+    bounds: [[-220, -85], [220, 85]],
+  })).success, true);
 });
 
 test('command frames require a shared map ID and a safe absolute deadline', () => {

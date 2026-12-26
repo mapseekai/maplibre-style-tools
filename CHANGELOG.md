@@ -5,6 +5,48 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The project is pre-release (0.x); breaking changes may occur in any version.
 
+## [0.5.0] - 2026-12-26
+
+### Added
+
+- Camera and viewport runtime commands (`getViewport`, `jumpTo`, `flyTo`,
+  `fitBounds`) wired end-to-end across `/maplibre`, `/capabilities`, `/bridge`,
+  `/mcp`, and `/webmcp`, with shared camera schema validation (including
+  `south <= north` bounds checks and wrap-safe viewport longitudes).
+- `diffMode: 'full' | 'summary' | 'none'` on `applyStyleTransaction` and
+  `applyStyleDocument` (propagated through MCP session authorities as well),
+  folding large inline GeoJSON payloads in summary mode without double
+  serialization.
+- `LayerSummary.hasFilter` in layer list projections so models can see whether
+  layers have filters without fetching each layer individually.
+- AI SDK v7 tool ergonomics on `/ai`: `title`, `inputExamples`, and optional
+  `needsApproval` forwarding on `createMapLibreStyleTools`.
+- Self-healing style validation and lookup errors: cross-group paint/layout
+  hints, bounded Levenshtein suggestions for misspelled properties and missing
+  layer/source IDs, aggregated multi-error reporting (`totalErrors`,
+  `additionalErrors`), and `operationIndex` on multi-operation failures.
+
+### Changed
+
+- Upgraded dependencies to latest compatible releases (`ai` 7, `@ai-sdk/openai`
+  4, `@ai-sdk/anthropic` 4, `@modelcontextprotocol/sdk` 1.32,
+  `@maplibre/maplibre-gl-style-spec` 27, `maplibre-gl` 6.23, `typescript` 6.0,
+  `eslint` 10, `vite` 8, `@playwright/test` 1.66, `ws` 8.23, `webmcp-types`
+  0.2). Kept `zod` at `>=4.3.6 <4.5.0` to preserve the DOM-free `/core` type
+  boundary.
+- Slimmed model-facing JSON schemas (replacing opaque `{}` fields for `diff`
+  and `data`, flattening nested `oneOf` wrappers, deduplicating shared action
+  branches, and adding concise field descriptions).
+- Set MCP `openWorldHint: false` on local style inspection and session tools
+  and updated READMEs for AI SDK 7.
+
+### Fixed
+
+- Browser-bridge Playwright E2E now matches `maplibre-gl-worker.mjs` by origin
+  and pathname (handling MapLibre's `?v=` query parameter) and verifies
+  composited canvas pixels instead of reading an empty non-preserved WebGL2
+  drawing buffer.
+
 ## [0.4.0] - 2026-09-08
 
 ### Changed
@@ -193,7 +235,8 @@ Initial standalone release, extracted from the ai-style-editor project.
   `examples/ai-chat` (LLM tool-calling chat against a live map).
 - Read-only MCP Builder evaluation fixture under `evals/`.
 
-[Unreleased]: https://github.com/mapseekai/maplibre-style-tools/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/mapseekai/maplibre-style-tools/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/mapseekai/maplibre-style-tools/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/mapseekai/maplibre-style-tools/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/zwishing/maplibre-style-tools/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/zwishing/maplibre-style-tools/compare/v0.2.0...v0.2.1

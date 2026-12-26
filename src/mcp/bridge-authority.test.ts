@@ -354,3 +354,31 @@ test('waits for a dispatched bridge sprite result when its signal aborts later',
   finish();
   assert.equal((await result).ok, true);
 });
+
+test('bridge runtime forwards getViewport and camera control commands', async () => {
+  const sent: Array<{ type: string; [key: string]: unknown }> = [];
+  const commands = new BridgeMapAuthority({
+    execute: async (_mapId: string, command: { type: string }) => {
+      sent.push(command);
+      if (command.type === 'getViewport') {
+        return {
+          type: 'viewport',
+          center: [195, 20],
+          zoom: 2,
+          bearing: 0,
+          pitch: 0,
+          bounds: [[-220, -85], [220, 85]],
+        };
+      }
+      return { type: 'ack', accepted: true };
+    },
+  } as never, 'map-1').runtimeCommands();
+
+  const viewport = await commands.getViewport();
+  assert.equal(viewport.ok, true);
+  if (viewport.ok) assert.deepEqual(viewport.data.bounds, [[-220, -85], [220, 85]]);
+  assert.equal((await commands.jumpTo({ center: [116.4, 39.9], zoom: 10 })).ok, true);
+  assert.equal((await commands.flyTo({ center: [121.4, 31.2], duration: 500 })).ok, true);
+  assert.equal((await commands.fitBounds({ bounds: [[100, 20], [120, 40]], padding: 20 })).ok, true);
+  assert.deepEqual(sent.map((item) => item.type), ['getViewport', 'jumpTo', 'flyTo', 'fitBounds']);
+});

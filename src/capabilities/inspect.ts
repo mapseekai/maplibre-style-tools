@@ -22,10 +22,11 @@ import type {
   InspectionProjection,
   CapabilityResult,
 } from './contracts.js';
+import { aggregateStyleValidationErrors, rankSuggestions } from '../core/validation.js';
 import { inspectStyleInputSchema } from './schemas.js';
 
 export const INSPECT_STYLE_DESCRIPTION =
-  'Inspect a MapLibre style, its validated structure, and GeoJSON inputs without mutating the map.';
+  'Read-only inspection of a MapLibre style and GeoJSON inputs. Start with action "getContext" or "listLayers" to discover layer IDs, then "getLayer" or "inspectLayers" for paint/layout/filter details.';
 
 const INSPECTION_MESSAGE = 'Style inspection completed.';
 const DEFAULT_LIMIT = 100;
@@ -75,9 +76,22 @@ const rootProjection = (style: StyleDocument): JsonValue => {
   } as JsonValue;
 };
 
-const notFound = (kind: 'Layer' | 'Source') => createStyleToolError(
-  'NOT_FOUND', `Requested ${kind.toLowerCase()} was not found.`,
-);
+const notFound = (
+  kind: 'Layer' | 'Source',
+  requestedId: string,
+  candidates: readonly string[],
+) => {
+  const suggestions = rankSuggestions(requestedId, candidates);
+  return createStyleToolError(
+    'NOT_FOUND',
+    `${kind} "${requestedId}" was not found.`,
+    undefined,
+    {
+      ...(kind === 'Layer' ? { layerId: requestedId } : { sourceId: requestedId }),
+      ...(suggestions.length > 0 ? { suggestions } : {}),
+    },
+  );
+};
 
 const project = (
   action: InspectStyleInput['action'],
@@ -134,7 +148,7 @@ export const executeInspectStyle = (
       const validation = validateStyleDocument(input.style);
       return validation.ok
         ? project(input.action, { value: { valid: true } }, validation.warnings)
-        : toFailure(validation.errors[0] ?? createStyleToolError('STYLE_INVALID', 'MapLibre style validation failed.'));
+        : toFailure(aggregateStyleValidationErrors(validation.errors));
     }
     if (input.action === 'validateTransaction') {
       const validation = styleTransactionSchema.safeParse(input.transaction);
@@ -167,13 +181,13 @@ export const executeInspectStyle = (
       case 'getLayer': {
         const layer = style.layers.find((candidate) => candidate.id === input.layerId);
         return layer === undefined
-          ? toFailure(notFound('Layer'))
+          ? toFailure(notFound('Layer', input.layerId, style.layers.map((candidate) => candidate.id)))
           : project(input.action, { value: layerProjection(layer, input.fields ?? ALL_LAYER_FIELDS, true) }, warnings);
       }
       case 'getSource': {
         const source = style.sources[input.sourceId];
         return source === undefined
-          ? toFailure(notFound('Source'))
+          ? toFailure(notFound('Source', input.sourceId, Object.keys(style.sources)))
           : project(input.action, { value: asJson({ id: input.sourceId, source }) }, warnings);
       }
       case 'getRoot':
@@ -190,9 +204,10 @@ export const executeInspectStyle = (
         const fields = input.fields ?? DEFAULT_INSPECT_FIELDS;
         const layers: JsonValue[] = [];
         const layersById = new Map(style.layers.map((layer) => [layer.id, layer]));
+        const layerIds = style.layers.map((layer) => layer.id);
         for (const id of requested) {
           const layer = layersById.get(id);
-          if (layer === undefined) return toFailure(notFound('Layer'));
+          if (layer === undefined) return toFailure(notFound('Layer', id, layerIds));
           if (layers.length < (input.limit ?? DEFAULT_LIMIT)) {
             layers.push(layerProjection(layer, fields, fields.includes('zoom')));
           }

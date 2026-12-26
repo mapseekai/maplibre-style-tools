@@ -72,3 +72,23 @@ test('normalizes a thrown Style Spec validator failure', () => {
   assert.deepEqual(result.warnings, []);
   assert.match(result.errors[0]?.message ?? '', /legacy expression rejected/);
 });
+
+test('attaches cross-group hints and valid property suggestions for unknown style-spec properties', () => {
+  const sources = { base: { type: 'vector', tiles: ['https://example.test/{z}/{x}/{y}.pbf'] } };
+  const wrongGroup = validateStyleDocument({
+    version: 8,
+    sources,
+    layers: [{ id: 'roads', type: 'line', source: 'base', 'source-layer': 'roads', paint: { visibility: 'none' } }],
+  });
+  assert.equal(wrongGroup.ok, false);
+  assert.match(String(wrongGroup.errors[0]?.details?.hint ?? ''), /belongs in "layout", not "paint"/);
+
+  const typo = validateStyleDocument({
+    version: 8,
+    sources,
+    layers: [{ id: 'roads', type: 'line', source: 'base', 'source-layer': 'roads', paint: { 'line-colour': '#fff' } }],
+  });
+  assert.equal(typo.ok, false);
+  const suggestions = typo.errors[0]?.details?.suggestions;
+  assert.ok(Array.isArray(suggestions) && suggestions.includes('line-color'));
+});

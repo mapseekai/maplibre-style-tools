@@ -39,3 +39,16 @@ test('buildStyleContext reports counts before applying layerLimit', () => {
   assert.equal(result.layers.length, 1);
   assert.deepEqual(result.layerTypes, { background: 1, line: 1, symbol: 1, fill: 1 });
 });
+
+test('buildStyleContext flags layers that carry a filter without inflating unfiltered layers', () => {
+  const withFilter: StyleDocument = {
+    ...style,
+    layers: [
+      style.layers[0]!,
+      { ...style.layers[1]!, filter: ['==', ['get', 'class'], 'motorway'] },
+    ],
+  };
+  const result = buildStyleContext(withFilter);
+  assert.equal(Object.hasOwn(result.layers[0]!, 'hasFilter'), false);
+  assert.equal(result.layers[1]?.hasFilter, true);
+});

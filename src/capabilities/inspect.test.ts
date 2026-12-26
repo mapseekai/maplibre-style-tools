@@ -230,4 +230,21 @@ describe('createInspectStyleTool', () => {
       assert.ok(result.data.projection.warnings.some((warning) => warning.code === 'GEOJSON_PROPERTY_MIXED_TYPES'));
     }
   });
+
+  it('returns similar ID suggestions on NOT_FOUND and bounds oversized missing IDs', async () => {
+    const inspect = createInspectStyleTool({
+      getMap: () => new FakeMap(style as unknown as StyleSpecification).asMap(),
+    });
+    const typo = await inspect.execute({ action: 'getLayer', layerId: 'road' });
+    assert.equal(typo.success, false);
+    if (!typo.success) {
+      assert.equal(typo.error.code, 'NOT_FOUND');
+      assert.ok(Array.isArray(typo.error.details?.suggestions));
+      assert.ok((typo.error.details?.suggestions as string[]).includes('roads'));
+    }
+
+    const huge = await inspect.execute({ action: 'getLayer', layerId: 'x'.repeat(20_000) });
+    assert.equal(huge.success, false);
+    if (!huge.success) assert.equal(huge.error.code, 'NOT_FOUND');
+  });
 });

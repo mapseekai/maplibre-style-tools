@@ -7,6 +7,16 @@ import {
   styleDocumentSchema,
 } from '../core/index.js';
 import { runtimeGeoJsonSourceDiffSchema } from '../adapters/maplibre/geojson-diff.js';
+import {
+  cameraBearingSchema,
+  cameraBoundsSchema,
+  cameraDurationSchema,
+  cameraLngLatSchema,
+  cameraPaddingSchema,
+  cameraPitchSchema,
+  cameraZoomSchema,
+  hasCameraTarget,
+} from '../adapters/maplibre/schemas.js';
 import type { JsonObject } from '../core/index.js';
 
 export const BRIDGE_PROTOCOL_VERSION = 2 as const;
@@ -111,6 +121,8 @@ const propertiesSchema = z.array(z.string().min(1).max(256)).max(100).refine(
 );
 const filterSchema = z.array(jsonValueSchema);
 const screenPointSchema = z.tuple([finiteNumberSchema, finiteNumberSchema]);
+const viewportLngLatTupleSchema = z.tuple([finiteNumberSchema, finiteNumberSchema.min(-90).max(90)]);
+const viewportBoundsTupleSchema = z.tuple([viewportLngLatTupleSchema, viewportLngLatTupleSchema]);
 const renderedGeometrySchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('viewport') }),
   z.strictObject({ kind: z.literal('point'), point: screenPointSchema }),
@@ -233,6 +245,33 @@ export const BridgeCommandVariantSchemas = Object.freeze({
     type: z.literal('removeSprite'),
     spriteId: z.string().min(1).max(256),
   }),
+  getViewport: z.strictObject({
+    type: z.literal('getViewport'),
+  }),
+  jumpTo: z.strictObject({
+    type: z.literal('jumpTo'),
+    center: cameraLngLatSchema.optional(),
+    zoom: cameraZoomSchema.optional(),
+    bearing: cameraBearingSchema.optional(),
+    pitch: cameraPitchSchema.optional(),
+  }).refine(hasCameraTarget, 'At least one of center, zoom, bearing, or pitch must be provided.'),
+  flyTo: z.strictObject({
+    type: z.literal('flyTo'),
+    center: cameraLngLatSchema.optional(),
+    zoom: cameraZoomSchema.optional(),
+    bearing: cameraBearingSchema.optional(),
+    pitch: cameraPitchSchema.optional(),
+    duration: cameraDurationSchema.optional(),
+  }).refine(hasCameraTarget, 'At least one of center, zoom, bearing, or pitch must be provided.'),
+  fitBounds: z.strictObject({
+    type: z.literal('fitBounds'),
+    bounds: cameraBoundsSchema,
+    padding: cameraPaddingSchema.optional(),
+    maxZoom: cameraZoomSchema.optional(),
+    bearing: cameraBearingSchema.optional(),
+    pitch: cameraPitchSchema.optional(),
+    duration: cameraDurationSchema.optional(),
+  }),
 });
 
 export const BridgeCommandSchema = z.discriminatedUnion('type', [
@@ -252,6 +291,10 @@ export const BridgeCommandSchema = z.discriminatedUnion('type', [
   BridgeCommandVariantSchemas.removeImage,
   BridgeCommandVariantSchemas.addSprite,
   BridgeCommandVariantSchemas.removeSprite,
+  BridgeCommandVariantSchemas.getViewport,
+  BridgeCommandVariantSchemas.jumpTo,
+  BridgeCommandVariantSchemas.flyTo,
+  BridgeCommandVariantSchemas.fitBounds,
 ]);
 
 export type BridgeCommand = z.infer<typeof BridgeCommandSchema>;
@@ -404,6 +447,14 @@ export const BridgeSpritesResultSchema = z.strictObject({
   message: 'returned must equal items length',
   path: ['returned'],
 });
+export const BridgeViewportResultSchema = z.strictObject({
+  type: z.literal('viewport'),
+  center: viewportLngLatTupleSchema,
+  zoom: finiteNumberSchema,
+  bearing: finiteNumberSchema,
+  pitch: finiteNumberSchema,
+  bounds: viewportBoundsTupleSchema,
+});
 export const BridgeAckResultSchema = z.strictObject({
   type: z.literal('ack'),
   accepted: z.literal(true),
@@ -418,6 +469,7 @@ export const BridgeSuccessResultSchema = z.union([
   BridgeStateResultSchema,
   BridgeImagesResultSchema,
   BridgeSpritesResultSchema,
+  BridgeViewportResultSchema,
   BridgeAckResultSchema,
 ]);
 
@@ -450,6 +502,7 @@ export type BridgeFeaturesResult = z.infer<typeof BridgeFeaturesResultSchema>;
 export type BridgeStateResult = z.infer<typeof BridgeStateResultSchema>;
 export type BridgeImagesResult = z.infer<typeof BridgeImagesResultSchema>;
 export type BridgeSpritesResult = z.infer<typeof BridgeSpritesResultSchema>;
+export type BridgeViewportResult = z.infer<typeof BridgeViewportResultSchema>;
 export type BridgeAckResult = z.infer<typeof BridgeAckResultSchema>;
 export type BridgeSuccessResult = z.infer<typeof BridgeSuccessResultSchema>;
 export type BridgeResultFrame = z.infer<typeof BridgeResultFrameSchema>;
@@ -507,6 +560,10 @@ export const BRIDGE_COMMAND_RESULT_TYPES = Object.freeze({
   removeImage: 'ack',
   addSprite: 'ack',
   removeSprite: 'ack',
+  getViewport: 'viewport',
+  jumpTo: 'ack',
+  flyTo: 'ack',
+  fitBounds: 'ack',
 } as const satisfies Record<BridgeCommand['type'], BridgeSuccessResult['type']>);
 
 export interface BridgeCommandResultMap {
@@ -526,6 +583,10 @@ export interface BridgeCommandResultMap {
   removeImage: BridgeAckResult;
   addSprite: BridgeAckResult;
   removeSprite: BridgeAckResult;
+  getViewport: BridgeViewportResult;
+  jumpTo: BridgeAckResult;
+  flyTo: BridgeAckResult;
+  fitBounds: BridgeAckResult;
 }
 
 export type BridgeResultFor<C extends BridgeCommand> = BridgeCommandResultMap[C['type']];

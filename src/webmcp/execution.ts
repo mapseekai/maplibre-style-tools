@@ -112,6 +112,10 @@ const RUN_MAP_COMMAND_ACTIONS = new Set([
   'listSprites',
   'addSprite',
   'removeSprite',
+  'getViewport',
+  'jumpTo',
+  'flyTo',
+  'fitBounds',
 ]);
 
 const MAX_INVOCATION_ACTION_LENGTH = 32;

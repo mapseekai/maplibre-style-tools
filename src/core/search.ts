@@ -29,6 +29,7 @@ const summarizeLayer = (
     ...(layer.minzoom === undefined ? {} : { minzoom: layer.minzoom }),
     ...(layer.maxzoom === undefined ? {} : { maxzoom: layer.maxzoom }),
     ...(visibility === undefined ? {} : { visibility }),
+    ...(layer.filter === undefined ? {} : { hasFilter: true }),
   };
 };
 

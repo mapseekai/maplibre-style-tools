@@ -99,3 +99,51 @@ test('MCP contract routes live map style and runtime actions through the bridge 
     ]);
   } finally { await Promise.allSettled([client.close(), created.close()]); }
 });
+
+test('MCP session mutations respect diffMode summary before checking response budget', async () => {
+  const created = createMapLibreStyleMcpServer();
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: 'contract-summary-test', version: '1.0.0' });
+  try {
+    await created.connect(serverTransport);
+    await client.connect(clientTransport);
+    const opened = await client.callTool({
+      name: 'openStyleSession',
+      arguments: { style },
+    });
+    const sessionId = (opened.structuredContent as { data: { sessionId: string } }).data.sessionId;
+    const features = Array.from({ length: 40 }, (_, index) => ({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [100 + index * 0.1, 30 + index * 0.1] },
+      properties: { id: index, name: `point-${index}` },
+    }));
+    const mutated = await client.callTool({
+      name: 'applyStyleTransaction',
+      arguments: {
+        target: { kind: 'session', sessionId },
+        input: {
+          transaction: {
+            operations: [{
+              op: 'addGeoJsonLayer',
+              sourceId: 'pts',
+              layerId: 'pts-circle',
+              type: 'circle',
+              data: { type: 'FeatureCollection', features },
+            }],
+          },
+          diffMode: 'summary',
+        },
+      },
+    });
+    assert.equal(mutated.isError, undefined);
+    const payload = mutated.structuredContent as {
+      success: boolean;
+      data: { revision: number; diff?: Array<{ target: { kind: string }; after?: { data?: { summarized?: boolean; featureCount?: number } } }> };
+    };
+    assert.equal(payload.success, true);
+    assert.equal(payload.data.revision, 1);
+    const sourceEntry = payload.data.diff?.find((entry) => entry.target.kind === 'source');
+    assert.equal(sourceEntry?.after?.data?.summarized, true);
+    assert.equal(sourceEntry?.after?.data?.featureCount, 40);
+  } finally { await Promise.allSettled([client.close(), created.close()]); }
+});

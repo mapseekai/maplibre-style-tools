@@ -245,6 +245,40 @@ export interface SourceTileLodParamsInput {
   sourceId?: string;
 }
 
+export type LngLatTuple = [number, number];
+export type LngLatBoundsTuple = [LngLatTuple, LngLatTuple];
+export type CameraPadding =
+  | number
+  | { top?: number; bottom?: number; left?: number; right?: number };
+
+export interface MapViewportState extends JsonObject {
+  center: LngLatTuple;
+  zoom: number;
+  bearing: number;
+  pitch: number;
+  bounds: LngLatBoundsTuple;
+}
+
+export interface JumpToCameraInput {
+  center?: LngLatTuple;
+  zoom?: number;
+  bearing?: number;
+  pitch?: number;
+}
+
+export interface FlyToCameraInput extends JumpToCameraInput {
+  duration?: number;
+}
+
+export interface FitBoundsCameraInput {
+  bounds: LngLatBoundsTuple;
+  padding?: CameraPadding;
+  maxZoom?: number;
+  bearing?: number;
+  pitch?: number;
+  duration?: number;
+}
+
 export interface RuntimeImageLoader {
   load(url: string, options: { signal: AbortSignal }): Promise<ImageDataLike>;
 }
@@ -268,4 +302,8 @@ export interface MapRuntimeCommands {
     execution?: RuntimeCommandExecution,
   ): Promise<RuntimeCommandResult>;
   removeSprite(input: RemoveSpriteInput): RuntimeCommandResult;
+  getViewport(): RuntimeCommandResult<MapViewportState>;
+  jumpTo(input: JumpToCameraInput): RuntimeCommandResult;
+  flyTo(input: FlyToCameraInput): RuntimeCommandResult;
+  fitBounds(input: FitBoundsCameraInput): RuntimeCommandResult;
 }

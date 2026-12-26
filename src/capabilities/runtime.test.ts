@@ -79,6 +79,17 @@ class FakeMap {
   removeSprite(spriteId: string): void { this.record('removeSprite', [spriteId]); const index = this.sprites.findIndex((sprite) => sprite.id === spriteId); if (index >= 0) this.sprites.splice(index, 1); }
   querySourceFeatures(...args: unknown[]): unknown[] { this.record('querySourceFeatures', args); return this.sourceFeatures; }
   queryRenderedFeatures(...args: unknown[]): unknown[] { this.record('queryRenderedFeatures', args); return this.renderedFeatures; }
+  getCenter(): { lng: number; lat: number } { this.record('getCenter', []); return { lng: 116.4, lat: 39.9 }; }
+  getZoom(): number { this.record('getZoom', []); return 10; }
+  getBearing(): number { this.record('getBearing', []); return 15; }
+  getPitch(): number { this.record('getPitch', []); return 30; }
+  getBounds(): { getWest(): number; getSouth(): number; getEast(): number; getNorth(): number } {
+    this.record('getBounds', []);
+    return { getWest: () => 115.5, getSouth: () => 39.2, getEast: () => 117.3, getNorth: () => 40.6 };
+  }
+  jumpTo(...args: unknown[]): void { this.record('jumpTo', args); }
+  flyTo(...args: unknown[]): void { this.record('flyTo', args); }
+  fitBounds(...args: unknown[]): void { this.record('fitBounds', args); }
   asMap(): MapLibreMap { return this as unknown as MapLibreMap; }
 }
 
@@ -277,5 +288,49 @@ describe('runtime AI tools', () => {
     assert.deepEqual(map.sprites, []);
     assert.deepEqual(map.calls, []);
     assert.equal(map.style._spriteRequest, undefined);
+  });
+
+  it('reads current viewport and forwards jumpTo, flyTo, and fitBounds camera commands', async () => {
+    const map = new FakeMap();
+    const run = createRunMapCommandTool({ getMap: () => map.asMap() });
+
+    const viewport = await run.execute({ action: 'getViewport' });
+    assert.equal(viewport.success, true);
+    if (!viewport.success) throw new Error('Expected viewport result.');
+    assert.deepEqual(viewport.data.result, {
+      center: [116.4, 39.9],
+      zoom: 10,
+      bearing: 15,
+      pitch: 30,
+      bounds: [[115.5, 39.2], [117.3, 40.6]],
+    });
+
+    const jumped = await run.execute({ action: 'jumpTo', center: [121.47, 31.23], zoom: 12, pitch: 45 });
+    assert.equal(jumped.success, true);
+    assert.deepEqual(map.calls.at(-1), { method: 'jumpTo', args: [{ center: [121.47, 31.23], zoom: 12, pitch: 45 }] });
+
+    const flew = await run.execute({ action: 'flyTo', center: [113.26, 23.13], zoom: 11, duration: 800 });
+    assert.equal(flew.success, true);
+    assert.deepEqual(map.calls.at(-1), { method: 'flyTo', args: [{ center: [113.26, 23.13], zoom: 11, duration: 800 }] });
+
+    const fitted = await run.execute({
+      action: 'fitBounds',
+      bounds: [[100, 20], [120, 40]],
+      padding: { top: 20, bottom: 20, left: 10, right: 10 },
+      maxZoom: 14,
+      duration: 500,
+    });
+    assert.equal(fitted.success, true);
+    assert.deepEqual(map.calls.at(-1), {
+      method: 'fitBounds',
+      args: [
+        [[100, 20], [120, 40]],
+        { padding: { top: 20, bottom: 20, left: 10, right: 10 }, maxZoom: 14, duration: 500 },
+      ],
+    });
+
+    const emptyJump = await run.execute({ action: 'jumpTo' });
+    assert.equal(emptyJump.success, false);
+    if (!emptyJump.success) assert.equal(emptyJump.error.code, 'INVALID_INPUT');
   });
 });

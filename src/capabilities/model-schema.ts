@@ -1,11 +1,103 @@
 import { z } from 'zod';
 
 import { capabilityRegistry, type CapabilityName } from './registry.js';
+import { GEOJSON_OBJECT_TYPES } from './schemas.js';
 
 export type CapabilityModelJsonSchema = Readonly<Record<string, unknown>>;
 
 const isSchemaObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const MODEL_GEOJSON_DATA_SCHEMA: Record<string, unknown> = {
+  anyOf: [
+    { type: 'string', minLength: 1 },
+    {
+      type: 'object',
+      description: 'Inline GeoJSON FeatureCollection, Feature, or Geometry.',
+      properties: { type: { type: 'string', enum: [...GEOJSON_OBJECT_TYPES] } },
+      required: ['type'],
+    },
+  ],
+  description: 'GeoJSON URL or inline GeoJSON object.',
+};
+
+const OPERATION_FIELD_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freeze({
+  paint: 'Paint properties to merge; null removes a key.',
+  layout: 'Layout properties to merge; null removes a key.',
+  filter: 'Expression filter, e.g. ["==", ["get", "kind"], "road"].',
+  mode: 'replace, and, or, or clear (omit filter when clear).',
+  cascadeLayers: 'Also remove layers referencing this source.',
+  sourceOptions: 'Extra GeoJSON source options (no type/data).',
+});
+
+const refineOperationBranch = (branch: Record<string, unknown>): Record<string, unknown> => {
+  // Flatten nested filter-mode unions (setLayerFilter / setGeoJsonSourceFilter)
+  // into one flat branch so models and strict gateways see one schema per op.
+  const nestedUnion = Array.isArray(branch.oneOf)
+    ? branch.oneOf
+    : Array.isArray(branch.anyOf)
+      ? branch.anyOf
+      : undefined;
+  if (nestedUnion !== undefined && nestedUnion.every(isSchemaObject)) {
+    const flattened = normalizeRootUnion(branch);
+    return refineOperationBranch(flattened);
+  }
+  if (!isSchemaObject(branch.properties)) return branch;
+  const properties: Record<string, unknown> = {};
+  for (const [key, rawProp] of Object.entries(branch.properties)) {
+    if (key === 'data') {
+      properties[key] = MODEL_GEOJSON_DATA_SCHEMA;
+      continue;
+    }
+    if (isSchemaObject(rawProp)) {
+      const description = typeof rawProp.description === 'string'
+        ? rawProp.description
+        : OPERATION_FIELD_DESCRIPTIONS[key];
+      properties[key] = description === undefined
+        ? rawProp
+        : { ...rawProp, description };
+    } else {
+      properties[key] = rawProp;
+    }
+  }
+  return { ...branch, properties };
+};
+
+const refineModelJsonSchema = (schema: Record<string, unknown>): Record<string, unknown> => {
+  if (!isSchemaObject(schema.properties)) return schema;
+  const transaction = schema.properties.transaction;
+  if (!isSchemaObject(transaction) || !isSchemaObject(transaction.properties)) return schema;
+  const operations = transaction.properties.operations;
+  if (!isSchemaObject(operations) || !isSchemaObject(operations.items)) return schema;
+  const items = operations.items;
+  const unionKey = Array.isArray(items.oneOf)
+    ? 'oneOf'
+    : Array.isArray(items.anyOf)
+      ? 'anyOf'
+      : undefined;
+  if (unionKey === undefined) return schema;
+  const branches = (items[unionKey] as unknown[]).map((branch) =>
+    isSchemaObject(branch) ? refineOperationBranch(branch) : branch);
+  return {
+    ...schema,
+    properties: {
+      ...schema.properties,
+      transaction: {
+        ...transaction,
+        properties: {
+          ...transaction.properties,
+          operations: {
+            ...operations,
+            items: {
+              ...items,
+              [unionKey]: branches,
+            },
+          },
+        },
+      },
+    },
+  };
+};
 
 const normalizeRootUnion = (schema: Record<string, unknown>): Record<string, unknown> => {
   const union = Array.isArray(schema.oneOf)
@@ -32,15 +124,19 @@ const normalizeRootUnion = (schema: Record<string, unknown>): Record<string, unk
   // Merge every branch's properties into one object schema so the advertised
   // shape keeps an object root (OpenAI-compatible endpoints reject oneOf
   // roots). Discriminator consts lift to an enum; fields that differ across
-  // branches become a per-property oneOf; required is the branch intersection.
+  // branches become a per-property anyOf; required is the branch intersection.
   const mergeAppearances = (appearances: Array<Record<string, unknown>>): Record<string, unknown> => {
     const unique: Array<Record<string, unknown>> = [];
     for (const appearance of appearances) {
       const key = JSON.stringify(appearance);
       if (!unique.some((candidate) => JSON.stringify(candidate) === key)) unique.push(appearance);
     }
-    if (unique.length === 1) return unique[0];
-    return { anyOf: unique };
+    if (unique.length === 1) return unique[0]!;
+    const firstDescription = unique.find((item) => typeof item.description === 'string')?.description;
+    return {
+      anyOf: unique,
+      ...(typeof firstDescription === 'string' ? { description: firstDescription } : {}),
+    };
   };
   const properties: Record<string, unknown> = {};
   for (const name of propertyNames) {
@@ -50,9 +146,22 @@ const normalizeRootUnion = (schema: Record<string, unknown>): Record<string, unk
     const constants = appearances
       .map((property) => property.const)
       .filter((value) => value !== undefined);
-    properties[name] = constants.length === appearances.length && constants.length > 0
-      ? { enum: [...new Set(constants)] }
-      : mergeAppearances(appearances);
+    if (constants.length === appearances.length && constants.length > 0) {
+      const uniqueConstants = [...new Set(constants)];
+      const firstDescription = appearances.find((property) => typeof property.description === 'string')?.description;
+      properties[name] = uniqueConstants.length === 1
+        ? {
+          ...(typeof uniqueConstants[0] === 'string' ? { type: 'string' } : {}),
+          const: uniqueConstants[0],
+          ...(typeof firstDescription === 'string' ? { description: firstDescription } : {}),
+        }
+        : {
+          enum: uniqueConstants,
+          ...(typeof firstDescription === 'string' ? { description: firstDescription } : {}),
+        };
+    } else {
+      properties[name] = mergeAppearances(appearances);
+    }
   }
   const required = requiredSets.reduce(
     (common, set) => common.filter((name) => set.includes(name)),
@@ -92,7 +201,7 @@ export const toModelJsonSchema = (schema: z.ZodType): CapabilityModelJsonSchema 
   }
   const parameters = { ...(converted as Record<string, unknown>) };
   Reflect.deleteProperty(parameters, '$schema');
-  return Object.freeze(normalizeRootUnion(parameters));
+  return Object.freeze(refineModelJsonSchema(normalizeRootUnion(parameters)));
 };
 
 export const capabilityModelJsonSchema = (name: CapabilityName): CapabilityModelJsonSchema =>
@@ -122,6 +231,13 @@ const withArrayConstraints = (schema: Record<string, unknown>, base: z.ZodArray<
   return result;
 };
 
+const withDescription = <T extends z.ZodType>(
+  schema: Record<string, unknown>,
+  result: T,
+): T => (typeof schema.description === 'string' && schema.description.length > 0
+  ? result.describe(schema.description) as T
+  : result);
+
 /**
  * Structural JSON Schema → zod builder for advertised input schemas.
  *
@@ -130,7 +246,7 @@ const withArrayConstraints = (schema: Record<string, unknown>, base: z.ZodArray<
  * objects. Building plain zod primitives (z.object with required properties,
  * z.union, z.tuple) keeps every required marker in the advertised schema.
  */
-export const jsonSchemaToZod = (schema: Record<string, unknown>): z.ZodType => {
+const buildZod = (schema: Record<string, unknown>): z.ZodType => {
   if (Array.isArray(schema.oneOf)) {
     return z.union(schema.oneOf.map((branch) => jsonSchemaToZod(branch as Record<string, unknown>)));
   }
@@ -140,13 +256,14 @@ export const jsonSchemaToZod = (schema: Record<string, unknown>): z.ZodType => {
   if (Array.isArray(schema.enum) && schema.enum.every((value) => typeof value === 'string')) {
     return z.enum(schema.enum as [string, ...string[]]);
   }
-  if (schema.const !== undefined) return z.literal(schema.const as string | number | boolean);
+  if (schema.const !== undefined) {
+    return z.literal(schema.const as string | number | boolean);
+  }
   switch (schema.type) {
     case 'object': {
       const properties = (schema.properties as Record<string, unknown> | undefined) ?? {};
       const required = Array.isArray(schema.required) ? schema.required as string[] : [];
       if (Object.keys(properties).length === 0) {
-        // Record-shaped field (z.record): propertyNames in the projection.
         return schema.additionalProperties !== undefined && typeof schema.additionalProperties === 'object'
           ? z.record(z.string(), jsonSchemaToZod(schema.additionalProperties as Record<string, unknown>))
           : z.record(z.string(), z.unknown());
@@ -154,9 +271,6 @@ export const jsonSchemaToZod = (schema: Record<string, unknown>): z.ZodType => {
       const shape = Object.fromEntries(
         Object.entries(properties).map(([key, value]) => {
           const propertySchema = value as Record<string, unknown>;
-          // A property with a default cannot be required: the real schema
-          // accepts its absence (e.g. transaction.validate defaults to true),
-          // and the projection marks such fields required.
           const optional = !required.includes(key) || propertySchema.default !== undefined;
           return [
             key,
@@ -166,10 +280,6 @@ export const jsonSchemaToZod = (schema: Record<string, unknown>): z.ZodType => {
           ];
         }),
       );
-      // Deliberately permissive: the advertised schema only describes shape
-      // for the model. Unknown keys must survive parsing (zod objects strip
-      // them by default) — the capability's strict schema is the real
-      // validation boundary.
       return z.object(shape).passthrough();
     }
     case 'array': {
@@ -199,6 +309,9 @@ export const jsonSchemaToZod = (schema: Record<string, unknown>): z.ZodType => {
       return z.unknown();
   }
 };
+
+export const jsonSchemaToZod = (schema: Record<string, unknown>): z.ZodType =>
+  withDescription(schema, buildZod(schema));
 
 /** Zod wrapper around the advertised model JSON Schema for SDKs that only accept zod input schemas. */
 export const capabilityModelJsonSchemaZod = (name: CapabilityName): z.ZodType =>

@@ -241,7 +241,8 @@ test('real Style sprite methods restore an async 404 and emit rendering data eve
     _loaded: true,
     stylesheet: { version: 8, sources: {}, layers: [], sprite: [{ id: 'base', url: 'sprite://old' }] },
     _spritesImagesIds: {},
-    imageManager: { listImages: () => [] },
+    _changedImages: {},
+    imageManager: { listImages: () => [], removeSpriteImages: () => [] },
     _validate: () => false,
   });
   map.style = style;
@@ -250,7 +251,7 @@ test('real Style sprite methods restore an async 404 and emit rendering data eve
   let dataEvents = 0;
   map.on('data', (event) => { if (event.dataType === 'style') dataEvents += 1; });
   map.on('error', () => {});
-  style._loadSprite = (sprites, _isUpdate, completion) => {
+  style._loadSprite = async (sprites, _isUpdate, completion) => {
     const controller = new AbortController();
     style._spriteRequest = controller;
     queueMicrotask(() => {

@@ -19,15 +19,17 @@ import {
   applyStyleTransactionModelInputSchema,
   applyStyleTransactionToolInputSchema,
   inspectStyleInputSchema,
+  inspectStyleModelInputSchema,
   queryMapFeaturesInputSchema,
   runMapCommandInputSchema,
+  runMapCommandModelInputSchema,
 } from './schemas.js';
 
 export const capabilityRegistry = {
   inspectStyle: {
     description: INSPECT_STYLE_DESCRIPTION,
     inputSchema: inspectStyleInputSchema,
-    modelInputSchema: inspectStyleInputSchema,
+    modelInputSchema: inspectStyleModelInputSchema,
     requiresRuntime: false,
     execute: executeInspectStyle,
   },
@@ -48,7 +50,7 @@ export const capabilityRegistry = {
   runMapCommand: {
     description: RUN_MAP_COMMAND_DESCRIPTION,
     inputSchema: runMapCommandInputSchema,
-    modelInputSchema: runMapCommandInputSchema,
+    modelInputSchema: runMapCommandModelInputSchema,
     requiresRuntime: true,
     execute: executeRunMapCommand,
   },

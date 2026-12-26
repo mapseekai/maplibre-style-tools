@@ -10,11 +10,18 @@ import type {
   StyleToolError,
   StyleWarning,
 } from '../core/index.js';
-import type { ImageOptionsInput, RuntimeGeoJsonSourceDiff } from '../adapters/maplibre/types.js';
+import type {
+  CameraPadding,
+  ImageOptionsInput,
+  LngLatBoundsTuple,
+  LngLatTuple,
+  RuntimeGeoJsonSourceDiff,
+} from '../adapters/maplibre/types.js';
 
 export type Limit100 = number;
 export type ByteLimit = number;
 export type InspectionField = 'paint' | 'layout' | 'filter' | 'zoom';
+export type DiffMode = 'full' | 'summary' | 'none';
 export type NonEmptyStyleTransaction = { operations: [StyleOperation, ...StyleOperation[]]; validate?: boolean };
 export type EmptyStyleTransaction = { operations: []; validate?: boolean };
 
@@ -37,11 +44,12 @@ export type ApplyStyleTransactionInput = {
   transaction: NonEmptyStyleTransaction | EmptyStyleTransaction;
   dryRun?: boolean;
   diff?: boolean;
+  diffMode?: DiffMode;
 };
 
 export type ApplyStyleDocumentInput =
-  | { source: { kind: 'style'; style: StyleDocument }; diff?: boolean }
-  | { source: { kind: 'url'; url: string }; diff?: boolean };
+  | { source: { kind: 'style'; style: StyleDocument }; diff?: boolean; diffMode?: DiffMode }
+  | { source: { kind: 'url'; url: string }; diff?: boolean; diffMode?: DiffMode };
 
 export type RunMapCommandInput =
   | { action: 'updateGeoJsonData'; sourceId: string; diff: RuntimeGeoJsonSourceDiff }
@@ -54,7 +62,11 @@ export type RunMapCommandInput =
   | { action: 'removeImage'; imageId: string }
   | { action: 'listSprites'; limit?: Limit100 }
   | { action: 'addSprite'; spriteId: string; url: string; overwrite?: boolean }
-  | { action: 'removeSprite'; spriteId: string };
+  | { action: 'removeSprite'; spriteId: string }
+  | { action: 'getViewport' }
+  | { action: 'jumpTo'; center?: LngLatTuple; zoom?: number; bearing?: number; pitch?: number }
+  | { action: 'flyTo'; center?: LngLatTuple; zoom?: number; bearing?: number; pitch?: number; duration?: number }
+  | { action: 'fitBounds'; bounds: LngLatBoundsTuple; padding?: CameraPadding; maxZoom?: number; bearing?: number; pitch?: number; duration?: number };
 
 export type QueryMapFeaturesInput =
   | { target: 'source'; sourceId: string; sourceLayer?: string; filter?: JsonValue[]; propertyAllowlist?: string[]; limit?: Limit100; maxSerializedBytes?: ByteLimit }

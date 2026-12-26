@@ -289,3 +289,30 @@ test('whole-document finalization shares the same overridable diff limit', () =>
   assert.equal(accepted.ok, true);
   assert.deepEqual(accepted.changedLayers, ['roads']);
 });
+
+test('multi-operation failure records operationIndex and multi-issue validation aggregates errors', () => {
+  const style = makeStyle();
+  const failedOp = applyStyleTransaction(style, {
+    operations: [
+      { op: 'setLayerProperties', layerId: 'roads', paint: { 'line-color': '#fff' } },
+      { op: 'setLayerProperties', layerId: 'missing-layer', paint: { 'line-color': '#000' } },
+    ],
+  });
+  assert.equal(failedOp.ok, false);
+  assert.equal(failedOp.error?.details?.operationIndex, 1);
+  assert.equal(failedOp.error?.details?.op, 'setLayerProperties');
+
+  const multiError = applyStyleTransaction(style, {
+    operations: [{
+      op: 'setLayerProperties',
+      layerId: 'roads',
+      paint: { 'fill-color': '#fff', 'line-width': 'not-a-number' },
+      layout: { 'line-color': '#000' },
+    }],
+  });
+  assert.equal(multiError.ok, false);
+  assert.equal(multiError.error?.code, 'STYLE_INVALID');
+  assert.equal(multiError.error?.details?.totalErrors, 3);
+  assert.equal(Array.isArray(multiError.error?.details?.additionalErrors), true);
+  assert.equal((multiError.error?.details?.additionalErrors as unknown[]).length, 2);
+});

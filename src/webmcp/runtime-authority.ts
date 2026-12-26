@@ -6,7 +6,10 @@ import type {
   AddSpriteInput,
   BoundedFeatureQueryResult,
   FeatureStateInput,
+  FitBoundsCameraInput,
+  FlyToCameraInput,
   GlobalStateInput,
+  JumpToCameraInput,
   MapRuntimeCommands,
   MapStyleCurrentResult,
   MapStyleApplyResult,
@@ -365,6 +368,28 @@ export class WebMcpMapAuthority implements StyleAuthority, RuntimeAuthority {
         { type: 'addSprite', ...input }, execution,
       ),
       removeSprite: (input: RemoveSpriteInput) => acknowledge({ type: 'removeSprite', ...input }),
+      getViewport: async () => {
+        try {
+          const result = await this.runtime.execute({ type: 'getViewport' });
+          return result.type === 'viewport'
+            ? {
+              ok: true as const,
+              data: {
+                center: result.center,
+                zoom: result.zoom,
+                bearing: result.bearing,
+                pitch: result.pitch,
+                bounds: result.bounds,
+              },
+            }
+            : { ok: false as const, error: createStyleToolError('INTERNAL', 'WebMCP runtime returned an invalid viewport result.') };
+        } catch (error) {
+          return { ok: false as const, error: asToolError(error) };
+        }
+      },
+      jumpTo: (input: JumpToCameraInput) => acknowledge({ type: 'jumpTo', ...input }),
+      flyTo: (input: FlyToCameraInput) => acknowledge({ type: 'flyTo', ...input }),
+      fitBounds: (input: FitBoundsCameraInput) => acknowledge({ type: 'fitBounds', ...input }),
     } as unknown as MapRuntimeCommands;
   }
 

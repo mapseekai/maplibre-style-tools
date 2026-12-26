@@ -8,7 +8,7 @@ import {
   type StyleSessionStore,
 } from './session-store.js';
 import type { ApplySessionTransactionResult, McpTextToolResult } from './types.js';
-import type { CapabilityResult, StyleMutationReceipt } from '../capabilities/contracts.js';
+import type { CapabilityResult, DiffMode, StyleMutationReceipt } from '../capabilities/contracts.js';
 
 /** Style authority pinned to a session snapshot for one MCP tool call. */
 const abortedSessionMutation = (): Extract<MapStyleApplyResult, { ok: false }> => ({
@@ -32,21 +32,28 @@ export class SessionStyleAuthority implements StyleAuthority {
     ) => McpTextToolResult,
   ) {}
 
-  private finalize(result: ApplySessionTransactionResult, diff: boolean, message: string) {
+  private finalize(
+    result: ApplySessionTransactionResult,
+    diff: boolean,
+    diffMode: DiffMode | undefined,
+    message: string,
+  ) {
+    const effectiveMode: DiffMode = diffMode ?? (diff ? 'full' : 'none');
+    const includeDiff = effectiveMode !== 'none';
     const applied = {
       ok: true as const,
       style: result.style,
       applied: true,
       changedLayers: [...result.changedLayers],
       changedSources: [...result.changedSources],
-      diff: diff ? [...result.diff] : [],
+      diff: includeDiff ? [...result.diff] : [],
       warnings: [...result.warnings],
       styleAuthority: 'current' as const,
     };
     return {
       applied,
       response: structuredClone(
-        this.finalizeMutation?.(receipt(message, applied, diff), result.revision) ?? null,
+        this.finalizeMutation?.(receipt(message, applied, effectiveMode), result.revision) ?? null,
       ),
     };
   }
@@ -59,14 +66,14 @@ export class SessionStyleAuthority implements StyleAuthority {
 
   async applyTransaction(
     transaction: StyleTransaction,
-    options: { diff: boolean; signal?: AbortSignal },
+    options: { diff: boolean; diffMode?: DiffMode; signal?: AbortSignal },
   ): Promise<MapStyleApplyResult> {
     if (options.signal?.aborted === true) return abortedSessionMutation();
     try {
       const result = await applyStyleSessionTransactionResult(this.store, this.sessionId, {
         expectedRevision: this.expectedRevision,
         transaction,
-      }, (candidate) => this.finalize(candidate, options.diff, TRANSACTION_MESSAGE));
+      }, (candidate) => this.finalize(candidate, options.diff, options.diffMode, TRANSACTION_MESSAGE));
       this.mutationResponse = result.response ?? undefined;
       return result.applied;
     } catch (error) {
@@ -82,7 +89,7 @@ export class SessionStyleAuthority implements StyleAuthority {
 
   async applyDocument(
     source: StyleDocument | string,
-    options: { diff: boolean; signal?: AbortSignal },
+    options: { diff: boolean; diffMode?: DiffMode; signal?: AbortSignal },
   ): Promise<MapStyleApplyResult> {
     if (options.signal?.aborted === true) return abortedSessionMutation();
     if (typeof source === 'string') {
@@ -97,7 +104,7 @@ export class SessionStyleAuthority implements StyleAuthority {
     try {
       const result = await replaceStyleSessionResult(
         this.store, this.sessionId, this.expectedRevision, source,
-        (candidate) => this.finalize(candidate, options.diff, DOCUMENT_MESSAGE),
+        (candidate) => this.finalize(candidate, options.diff, options.diffMode, DOCUMENT_MESSAGE),
       );
       this.mutationResponse = result.response ?? undefined;
       return result.applied;
